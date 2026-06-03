@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Bridge — Brain-to-Brain Translation</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Special+Elite&family=DM+Mono:ital,wght@0,300;0,400;1,300&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --ink: #1a1208;
+    --paper: #f0e8d8;
+    --paper2: #e8ddc8;
+    --flesh: #c8a882;
+    --blood: #8b2020;
+    --synapse: #d4520a;
+    --cold: #2a4a6b;
+    --cold-light: #7ab0d4;
+    --warm: #7a2e0a;
+    --warm-light: #e8845a;
+    --neutral: #5a6b4a;
+    --neutral-light: #a0c888;
+    --fear: #4a0a6b;
+    --fear-light: #c87ad4;
+    --joy: #6b5a0a;
+    --joy-light: #e8d05a;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'DM Mono', monospace;
+    overflow: hidden;
+  }
+
+  /* grain overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
+    opacity: 0.5;
+  }
+
+  #app {
+    width: 100vw; height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: 220px 1fr 220px;
+    gap: 0;
+  }
+
+  /* HEADER */
+  header {
+    grid-column: 1 / -1;
+    border-bottom: 2px solid var(--ink);
+    padding: 10px 20px;
+    display: flex;
+    align-items: baseline;
+    gap: 24px;
+    background: var(--paper2);
+  }
+  header h1 {
+    font-family: 'Special Elite', cursive;
+    font-size: 1.35rem;
+    letter-spacing: 0.04em;
+  }
+  header .sub {
+    font-size: 0.65rem;
+    opacity: 0.55;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+  }
+  header .controls {
+    margin-left: auto;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .btn {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 5px 14px;
+    border: 1.5px solid var(--ink);
+    background: transparent;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .btn:hover { background: var(--ink); color: var(--paper); }
+  .btn.active { background: var(--ink); color: var(--paper); }
+
+  /* SIDE PANELS */
+  .side-panel {
+    border-right: 1.5px solid var(--ink);
+    background: var(--paper2);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .side-panel.right { border-right: none; border-left: 1.5px solid var(--ink); }
+
+  .panel-label {
+    font-family: 'Special Elite', cursive;
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--ink);
+    background: var(--flesh);
+  }
+
+  /* Brain containers */
+  .brain-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brain-svg {
+    width: 160px;
+    height: 160px;
+    position: relative;
+    z-index: 2;
+  }
+
+  /* emotion state display */
+  .emotion-state {
+    padding: 8px 12px;
+    border-top: 1px solid var(--ink);
+    font-size: 0.62rem;
+    line-height: 1.8;
+  }
+  .emotion-state .label { opacity: 0.5; font-style: italic; }
+  .emotion-bar-wrap { margin-top: 4px; }
+  .emotion-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+  .emotion-name { width: 52px; font-size: 0.58rem; opacity: 0.7; }
+  .emotion-track { flex: 1; height: 4px; background: rgba(0,0,0,0.1); position: relative; }
+  .emotion-fill { height: 100%; transition: width 0.4s ease; }
+  .emotion-val { width: 28px; font-size: 0.58rem; text-align: right; opacity: 0.6; }
+
+  /* signal log */
+  .signal-log {
+    padding: 6px 10px;
+    border-top: 1px solid var(--ink);
+    font-size: 0.58rem;
+    line-height: 1.7;
+    height: 100px;
+    overflow-y: auto;
+    opacity: 0.75;
+  }
+  .signal-log::-webkit-scrollbar { width: 3px; }
+  .signal-log::-webkit-scrollbar-thumb { background: var(--ink); opacity: 0.3; }
+  .log-entry { border-bottom: 1px dotted rgba(0,0,0,0.15); padding: 2px 0; }
+  .log-entry .ts { opacity: 0.45; margin-right: 4px; }
+
+  /* CENTER CANVAS */
+  #canvas-wrap {
+    position: relative;
+    overflow: hidden;
+  }
+  canvas#main { display: block; width: 100%; height: 100%; }
+
+  /* BOTTOM BAR */
+  footer {
+    grid-column: 1 / -1;
+    border-top: 2px solid var(--ink);
+    background: var(--paper2);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 6px 20px;
+    font-size: 0.62rem;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 5px;
+  }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+  footer .stat-group { margin-left: auto; display: flex; gap: 16px; }
+  .stat { font-size: 0.62rem; }
+  .stat span { font-family: 'Special Elite', cursive; font-size: 0.85rem; }
+
+  /* TRANSLATION OVERLAY */
+  #translation-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 10;
+    min-width: 180px;
+  }
+  #translation-overlay .t-label {
+    font-size: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    opacity: 0.4;
+    font-style: italic;
+  }
+  #translation-overlay .t-concept {
+    font-family: 'Special Elite', cursive;
+    font-size: 1.5rem;
+    line-height: 1.2;
+    opacity: 0;
+    transition: opacity 0.5s;
+  }
+  #translation-overlay .t-concept.visible { opacity: 1; }
+  #translation-overlay .t-sub {
+    font-size: 0.65rem;
+    opacity: 0; margin-top: 4px;
+    transition: opacity 0.5s 0.2s;
+    font-style: italic;
+  }
+  #translation-overlay .t-sub.visible { opacity: 0.55; }
+
+  /* mode select */
+  select.mode-sel {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.68rem;
+    border: 1.5px solid var(--ink);
+    background: var(--paper);
+    padding: 4px 8px;
+    cursor: pointer;
+    color: var(--ink);
+  }
+
+  /* pulse ring on brain */
+  .pulse-ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 1.5px solid;
+    animation: ring-out 1.2s ease-out forwards;
+    pointer-events: none;
+  }
+  @keyframes ring-out {
+    0% { transform: scale(0.6); opacity: 0.8; }
+    100% { transform: scale(2.2); opacity: 0; }
+  }
+
+  .speed-label { font-size: 0.62rem; opacity: 0.6; }
+  input[type=range] {
+    width: 70px; accent-color: var(--ink);
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Neural Bridge</h1>
+    <span class="sub">Brain-to-Brain Signal Translation</span>
+    <div class="controls">
+      <span class="speed-label">Speed</span>
+      <input type="range" id="speed-slider" min="0.3" max="3" step="0.1" value="1">
+      <select class="mode-sel" id="mode-sel">
+        <option value="emotion">Emotional States</option>
+        <option value="intent">Intentions</option>
+        <option value="concept">Abstract Concepts</option>
+        <option value="memory">Memory Fragments</option>
+      </select>
+      <button class="btn active" id="run-btn">Running</button>
+      <button class="btn" id="fire-btn">Fire Signal</button>
+    </div>
+  </header>
+
+  <!-- LEFT BRAIN PANEL -->
+  <div class="side-panel" id="panel-a">
+    <div class="panel-label">Agent Alpha</div>
+    <div class="brain-wrap" id="brain-a-wrap">
+      <svg class="brain-svg" id="brain-a" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+        <!-- stylized brain shape -->
+        <g id="brain-a-g" fill="none">
+          <ellipse cx="60" cy="62" rx="44" ry="38" fill="#c8a882" stroke="#1a1208" stroke-width="1.5"/>
+          <path d="M38,44 Q30,35 36,28 Q44,22 52,30 Q56,20 64,22 Q74,18 78,28 Q86,22 90,32 Q96,42 88,50" fill="none" stroke="#1a1208" stroke-width="1.2"/>
+          <path d="M36,50 Q28,56 32,64 Q36,72 44,70" fill="none" stroke="#1a1208" stroke-width="1"/>
+          <path d="M84,50 Q92,58 88,66 Q84,74 76,72" fill="none" stroke="#1a1208" stroke-width="1"/>
+          <path d="M44,70 Q40,80 46,88 Q52,94 60,92 Q68,94 74,88 Q80,80 76,70" fill="none" stroke="#1a1208" stroke-width="1"/>
+          <path d="M52,30 Q50,50 48,60 Q46,70 44,70" fill="none" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>
+          <path d="M64,22 Q62,42 60,55 Q58,68 60,78" fill="none" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>
+          <path d="M78,28 Q76,48 74,60 Q72,70 76,72" fill="none" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>
+          <!-- active nodes -->
+          <circle class="node" cx="48" cy="42" r="3" fill="#d4520a" opacity="0"/>
+          <circle class="node" cx="62" cy="36" r="3" fill="#d4520a" opacity="0"/>
+          <circle class="node" cx="76" cy="44" r="3" fill="#d4520a" opacity="0"/>
+          <circle class="node" cx="44" cy="62" r="3" fill="#d4520a" opacity="0"/>
+          <circle class="node" cx="60" cy="58" r="3" fill="#d4520a" opacity="0"/>
+          <circle class="node" cx="76" cy="62" r="3" fill="#d4520a" opacity="0"/>
+          <circle class="node" cx="52" cy="78" r="3" fill="#d4520a" opacity="0"/>
+          <circle class="node" cx="68" cy="78" r="3" fill="#d4520a" opacity="0"/>
+        </g>
+      </svg>
+    </div>
+    <div class="emotion-state" id="emotions-a">
+      <div class="label">state vector —</div>
+      <div class="emotion-bar-wrap" id="bars-a"></div>
+    </div>
+    <div class="panel-label" style="font-size:0.65rem">signal log</div>
+    <div class="signal-log" id="log-a"></div>
+  </div>
+
+  <!-- CENTER CANVAS -->
+  <div id="canvas-wrap">
+    <canvas id="main"></canvas>
+    <div id="translation-overlay">
+      <div class="t-label">AI Translation</div>
+      <div class="t-concept" id="t-concept"></div>
+      <div class="t-sub" id="t-sub"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT BRAIN PANEL -->
+  <div class="side-panel right" id="panel-b">
+    <div class="panel-label">Agent Beta</div>
+    <div class="brain-wrap" id="brain-b-wrap">
+      <svg class="brain-svg" id="brain-b" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+        <g id="brain-b-g" fill="none">
+          <ellipse cx="60" cy="62" rx="44" ry="38" fill="#c8a882" stroke="#1a1208" stroke-width="1.5"/>
+          <path d="M38,44 Q30,35 36,28 Q44,22 52,30 Q56,20 64,22 Q74,18 78,28 Q86,22 90,32 Q96,42 88,50" fill="none" stroke="#1a1208" stroke-width="1.2"/>
+          <path d="M36,50 Q28,56 32,64 Q36,72 44,70" fill="none" stroke="#1a1208" stroke-width="1"/>
+          <path d="M84,50 Q92,58 88,66 Q84,74 76,72" fill="none" stroke="#1a1208" stroke-width="1"/>
+          <path d="M44,70 Q40,80 46,88 Q52,94 60,92 Q68,94 74,88 Q80,80 76,70" fill="none" stroke="#1a1208" stroke-width="1"/>
+          <path d="M52,30 Q50,50 48,60 Q46,70 44,70" fill="none" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>
+          <path d="M64,22 Q62,42 60,55 Q58,68 60,78" fill="none" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>
+          <path d="M78,28 Q76,48 74,60 Q72,70 76,72" fill="none" stroke="#1a1208" stroke-width="0.8" opacity="0.5"/>
+          <circle class="node" cx="48" cy="42" r="3" fill="#2a4a6b" opacity="0"/>
+          <circle class="node" cx="62" cy="36" r="3" fill="#2a4a6b" opacity="0"/>
+          <circle class="node" cx="76" cy="44" r="3" fill="#2a4a6b" opacity="0"/>
+          <circle class="node" cx="44" cy="62" r="3" fill="#2a4a6b" opacity="0"/>
+          <circle class="node" cx="60" cy="58" r="3" fill="#2a4a6b" opacity="0"/>
+          <circle class="node" cx="76" cy="62" r="3" fill="#2a4a6b" opacity="0"/>
+          <circle class="node" cx="52" cy="78" r="3" fill="#2a4a6b" opacity="0"/>
+          <circle class="node" cx="68" cy="78" r="3" fill="#2a4a6b" opacity="0"/>
+        </g>
+      </svg>
+    </div>
+    <div class="emotion-state" id="emotions-b">
+      <div class="label">state vector —</div>
+      <div class="emotion-bar-wrap" id="bars-b"></div>
+    </div>
+    <div class="panel-label" style="font-size:0.65rem">signal log</div>
+    <div class="signal-log" id="log-b"></div>
+  </div>
+
+  <footer>
+    <div class="legend-item"><div class="legend-dot" style="background:#d4520a"></div><span>Alpha signal</span></div>
+    <div class="legend-item"><div class="legend-dot" style="background:#2a4a6b"></div><span>Beta signal</span></div>
+    <div class="legend-item"><div class="legend-dot" style="background:#5a6b4a"></div><span>AI bridge</span></div>
+    <div class="legend-item"><div class="legend-dot" style="background:#8b2020"></div><span>interference</span></div>
+    <div class="stat-group">
+      <div class="stat">transmissions <span id="stat-tx">0</span></div>
+      <div class="stat">coherence <span id="stat-coh">—</span></div>
+      <div class="stat">loss <span id="stat-loss">0%</span></div>
+    </div>
+  </footer>
+</div>
+
+<script>
+// ─── DATA ────────────────────────────────────────────────────────────────────
+
+const EMOTIONS = ['fear','joy','anger','calm','grief','wonder','pain','trust'];
+const EMOTION_COLORS = {
+  fear: '#c87ad4', joy: '#e8d05a', anger: '#e85a5a',
+  calm: '#7ab0d4', grief: '#7a7a9a', wonder: '#a0c888',
+  pain: '#d47a5a', trust: '#a8c8a0'
+};
+
+const MODES = {
+  emotion: {
+    signals: ['loneliness','euphoria','dread','contentment','rage','awe','longing','serenity','anguish','delight'],
+    subs: ['→ translated as emotional resonance','→ limbic bridge active','→ affective encoding','→ valence mapping']
+  },
+  intent: {
+    signals: ['flee','approach','create','destroy','protect','surrender','seek','resist','communicate','rest'],
+    subs: ['→ motor intent decoded','→ volition vector mapped','→ action potential translated','→ pre-motor sync']
+  },
+  concept: {
+    signals: ['time','self','void','love','death','freedom','home','truth','hunger','loss'],
+    subs: ['→ semantic encoding','→ abstraction layer bridged','→ conceptual resonance','→ symbolic transfer']
+  },
+  memory: {
+    signals: ['childhood morning','forgotten name','first fall','warm hands','an old smell','empty room','bright window','heavy door','still water','worn path'],
+    subs: ['→ episodic trace decoded','→ hippocampal imprint','→ sensory-memory bridge','→ autobiographical sync']
+  }
+};
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+
+let running = true;
+let simSpeed = 1.0;
+let currentMode = 'emotion';
+let totalTx = 0;
+let totalLoss = 0;
+let coherence = 1.0;
+let tick = 0;
+
+const agentA = { emotions: {}, label: 'Alpha', color: '#d4520a' };
+const agentB = { emotions: {}, label: 'Beta', color: '#2a4a6b' };
+
+EMOTIONS.forEach(e => {
+  agentA.emotions[e] = Math.random();
+  agentB.emotions[e] = Math.random();
+});
+
+// Particles in canvas
+const particles = [];
+const MAX_P = 120;
+
+// Canvas
+const canvas = document.getElementById('main');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  const wrap = document.getElementById('canvas-wrap');
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ─── EMOTION BARS ─────────────────────────────────────────────────────────────
+
+function buildBars(id, agent) {
+  const el = document.getElementById(id);
+  el.innerHTML = '';
+  EMOTIONS.forEach(e => {
+    const row = document.createElement('div');
+    row.className = 'emotion-row';
+    row.innerHTML = `
+      <div class="emotion-name">${e}</div>
+      <div class="emotion-track"><div class="emotion-fill" id="${id}-${e}" style="width:${agent.emotions[e]*100}%;background:${EMOTION_COLORS[e]}"></div></div>
+      <div class="emotion-val" id="${id}-${e}-v">${(agent.emotions[e]*100).toFixed(0)}</div>`;
+    el.appendChild(row);
+  });
+}
+
+buildBars('bars-a', agentA);
+buildBars('bars-b', agentB);
+
+function updateBars(id, agent) {
+  EMOTIONS.forEach(e => {
+    const fill = document.getElementById(`${id}-${e}`);
+    const val = document.getElementById(`${id}-${e}-v`);
+    if (fill) { fill.style.width = (agent.emotions[e]*100) + '%'; }
+    if (val) { val.textContent = (agent.emotions[e]*100).toFixed(0); }
+  });
+}
+
+// ─── LOG ─────────────────────────────────────────────────────────────────────
+
+function addLog(id, text, color) {
+  const log = document.getElementById(id);
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  const ts = new Date().toLocaleTimeString('en',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  entry.innerHTML = `<span class="ts">${ts}</span><span style="color:${color||'inherit'}">${text}</span>`;
+  log.insertBefore(entry, log.firstChild);
+  while (log.children.length > 18) log.removeChild(log.lastChild);
+}
+
+// ─── PARTICLES ────────────────────────────────────────────────────────────────
+
+function spawnSignal(fromRight) {
+  const cw = canvas.width, ch = canvas.height;
+  const y = ch * 0.3 + Math.random() * ch * 0.4;
+  const dir = fromRight ? -1 : 1;
+  const color = fromRight ? '#2a4a6b' : '#d4520a';
+  const speed = (0.8 + Math.random() * 1.2) * simSpeed;
+  const x = fromRight ? cw * 0.85 : cw * 0.15;
+  particles.push({
+    type: 'signal', x, y,
+    vx: dir * speed * 1.2, vy: (Math.random()-0.5) * 0.4 * simSpeed,
+    color, alpha: 0.9,
+    size: 3 + Math.random() * 2,
+    trail: [],
+    life: 1.0, decay: 0.005,
+    fromRight,
+    phase: 'travel'
+  });
+}
+
+function spawnBridgeNode() {
+  const cw = canvas.width, ch = canvas.height;
+  const cx = cw * 0.5, cy = ch * 0.5;
+  const angle = Math.random() * Math.PI * 2;
+  const r = 10 + Math.random() * 60;
+  particles.push({
+    type: 'bridge',
+    x: cx + Math.cos(angle) * r,
+    y: cy + Math.sin(angle) * r,
+    vx: (Math.random()-0.5) * 0.3,
+    vy: (Math.random()-0.5) * 0.3,
+    color: '#5a6b4a',
+    alpha: 0.5 + Math.random() * 0.4,
+    size: 2 + Math.random() * 3,
+    trail: [],
+    life: 1.0, decay: 0.008
+  });
+}
+
+function spawnNoise() {
+  const cw = canvas.width, ch = canvas.height;
+  const cx = cw * 0.5 + (Math.random()-0.5)*80, cy = ch * 0.5 + (Math.random()-0.5)*80;
+  particles.push({
+    type: 'noise',
+    x: cx, y: cy,
+    vx: (Math.random()-0.5)*2, vy: (Math.random()-0.5)*2,
+    color: '#8b2020',
+    alpha: 0.6,
+    size: 2,
+    trail: [],
+    life: 1.0, decay: 0.02
+  });
+}
+
+// ─── TRANSLATION OVERLAY ─────────────────────────────────────────────────────
+
+let translationTimer = null;
+function showTranslation(word, sub) {
+  const tc = document.getElementById('t-concept');
+  const ts = document.getElementById('t-sub');
+  tc.textContent = word; ts.textContent = sub;
+  tc.classList.add('visible'); ts.classList.add('visible');
+  if (translationTimer) clearTimeout(translationTimer);
+  translationTimer = setTimeout(() => {
+    tc.classList.remove('visible');
+    ts.classList.remove('visible');
+  }, 2800);
+}
+
+// ─── BRAIN NODE PULSE ────────────────────────────────────────────────────────
+
+function pulseNodes(svgId, color, n) {
+  const svg = document.getElementById(svgId);
+  const nodes = svg.querySelectorAll('.node');
+  const chosen = [...nodes].sort(() => Math.random()-0.5).slice(0, n || 3);
+  chosen.forEach((node, i) => {
+    setTimeout(() => {
+      node.style.fill = color;
+      node.animate([{opacity:0},{opacity:0.95},{opacity:0}], {duration:900, easing:'ease-out'}).finished.then(() => {
+        node.style.opacity = 0;
+      });
+    }, i * 80);
+  });
+}
+
+// ─── BRAIN GLOW ──────────────────────────────────────────────────────────────
+
+function glowBrain(wrapId, color) {
+  const wrap = document.getElementById(wrapId);
+  const ring = document.createElement('div');
+  ring.className = 'pulse-ring';
+  ring.style.cssText = `
+    width:120px;height:120px;
+    left:50%;top:50%;
+    margin-left:-60px;margin-top:-60px;
+    border-color:${color};
+    position:absolute;
+    z-index:5;
+  `;
+  wrap.appendChild(ring);
+  setTimeout(() => ring.remove(), 1200);
+}
+
+// ─── SIMULATION LOOP ─────────────────────────────────────────────────────────
+
+let lastTx = 0;
+let signalInterval = 2400;
+
+function fireSignal(fromRight) {
+  const modeData = MODES[currentMode];
+  const word = modeData.signals[Math.floor(Math.random() * modeData.signals.length)];
+  const sub = modeData.subs[Math.floor(Math.random() * modeData.subs.length)];
+
+  for (let i=0; i<5+Math.floor(Math.random()*4); i++) {
+    setTimeout(() => spawnSignal(fromRight), i * 60);
+  }
+
+  setTimeout(() => {
+    showTranslation(word, sub);
+    for (let i=0; i<8; i++) spawnBridgeNode();
+    if (Math.random() < 0.3) {
+      for (let i=0; i<3; i++) spawnNoise();
+      totalLoss++;
+    }
+    pulseNodes('brain-a', agentA.color, 4);
+    pulseNodes('brain-b', agentB.color, 4);
+    glowBrain('brain-a-wrap', agentA.color);
+    glowBrain('brain-b-wrap', agentB.color);
+  }, 700);
+
+  const emotions = EMOTIONS;
+  const src = fromRight ? agentB : agentA;
+  const dst = fromRight ? agentA : agentB;
+  const transmitted = Math.floor(Math.random() * 3) + 1;
+  const affected = emotions.sort(() => Math.random()-0.5).slice(0, transmitted);
+  affected.forEach(e => {
+    const delta = (src.emotions[e] - dst.emotions[e]) * (0.1 + Math.random() * 0.15);
+    dst.emotions[e] = Math.max(0, Math.min(1, dst.emotions[e] + delta));
+  });
+
+  emotions.forEach(e => {
+    src.emotions[e] = Math.max(0, Math.min(1, src.emotions[e] + (Math.random()-0.5)*0.04));
+  });
+
+  updateBars('bars-a', agentA);
+  updateBars('bars-b', agentB);
+
+  let diff = 0;
+  EMOTIONS.forEach(e => diff += Math.abs(agentA.emotions[e] - agentB.emotions[e]));
+  coherence = 1 - (diff / EMOTIONS.length);
+
+  totalTx++;
+  document.getElementById('stat-tx').textContent = totalTx;
+  document.getElementById('stat-coh').textContent = (coherence*100).toFixed(0)+'%';
+  document.getElementById('stat-loss').textContent = totalToss()+'%';
+
+  const srcColor = fromRight ? agentB.color : agentA.color;
+  addLog(fromRight ? 'log-b' : 'log-a', `sent: ${word}`, srcColor);
+  setTimeout(() => addLog(fromRight ? 'log-a' : 'log-b', `recv: ${word}`, fromRight ? agentA.color : agentB.color), 900);
+}
+
+function totalToss() {
+  return totalTx > 0 ? ((totalLoss/totalTx)*100).toFixed(0) : 0;
+}
+
+// ─── RENDER ──────────────────────────────────────────────────────────────────
+
+function drawBridgeCenter() {
+  const cw = canvas.width, ch = canvas.height;
+  const cx = cw / 2, cy = ch / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 44, 0, Math.PI*2);
+  ctx.strokeStyle = 'rgba(90,107,74,0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI*2);
+  ctx.strokeStyle = 'rgba(90,107,74,0.18)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const ticks = 24;
+  for (let i=0; i<ticks; i++) {
+    const a = (i/ticks) * Math.PI*2 + tick*0.003*simSpeed;
+    const r1 = 44, r2 = i%6===0 ? 52 : 48;
+    ctx.beginPath();
+    ctx.moveTo(cx+Math.cos(a)*r1, cy+Math.sin(a)*r1);
+    ctx.lineTo(cx+Math.cos(a)*r2, cy+Math.sin(a)*r2);
+    ctx.strokeStyle = `rgba(90,107,74,${i%6===0?0.5:0.2})`;
+    ctx.lineWidth = i%6===0 ? 1.2 : 0.6;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = 'rgba(26,18,8,0.25)';
+  ctx.font = '500 9px DM Mono, monospace';
+  ctx.textAlign = 'center';
+  ctx.letterSpacing = '0.1em';
+  ctx.fillText('AI BRIDGE', cx, cy + 68);
+
+  ctx.restore();
+}
+
+function drawConnections() {
+  const cw = canvas.width, ch = canvas.height;
+  const leftX = cw * 0.15, rightX = cw * 0.85;
+  const midX = cw * 0.5;
+  const midY = ch * 0.5;
+  const lines = 5;
+  for (let i=0; i<lines; i++) {
+    const t = i / (lines-1);
+    const y = ch * 0.3 + t * ch * 0.4;
+    ctx.beginPath();
+    ctx.moveTo(leftX, y);
+    ctx.bezierCurveTo(leftX + 80, y, midX - 60, midY, midX, midY);
+    ctx.moveTo(rightX, y);
+    ctx.bezierCurveTo(rightX - 80, y, midX + 60, midY, midX, midY);
+    const alpha = 0.04 + Math.sin(tick*0.01 + i) * 0.02;
+    ctx.strokeStyle = `rgba(26,18,8,${alpha})`;
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length-1; i >= 0; i--) {
+    const p = particles[i];
+    p.trail.push({x: p.x, y: p.y, a: p.alpha});
+    if (p.trail.length > 12) p.trail.shift();
+
+    p.x += p.vx * dt * simSpeed;
+    p.y += p.vy * dt * simSpeed;
+    p.life -= p.decay * dt * simSpeed;
+
+    if (p.type === 'signal') {
+      const cx = canvas.width * 0.5;
+      const dist = Math.abs(p.x - cx);
+      if (dist < 60) {
+        p.vx *= 0.96;
+        p.alpha = Math.min(0.9, p.alpha + 0.01);
+      }
+      if ((p.fromRight && p.x < canvas.width * 0.18) ||
+          (!p.fromRight && p.x > canvas.width * 0.82)) {
+        p.life = 0;
+      }
+    }
+
+    if (p.type === 'bridge') {
+      const cx = canvas.width * 0.5, cy = canvas.height * 0.5;
+      const dx = p.x - cx, dy = p.y - cy;
+      const angle = Math.atan2(dy, dx) + 0.02 * simSpeed;
+      const r = Math.hypot(dx, dy);
+      p.x = cx + Math.cos(angle) * r;
+      p.y = cy + Math.sin(angle) * r;
+    }
+
+    if (p.life <= 0) {
+      particles.splice(i, 1);
+    }
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    p.trail.forEach((pt, ti) => {
+      const ta = (ti / p.trail.length) * p.alpha * 0.4;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, p.size * (ti/p.trail.length) * 0.7, 0, Math.PI*2);
+      ctx.fillStyle = hexAlpha(p.color, ta);
+      ctx.fill();
+    });
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+    ctx.fillStyle = hexAlpha(p.color, p.alpha * p.life);
+    ctx.fill();
+  });
+}
+
+function hexAlpha(hex, a) {
+  let r=0,g=0,b=0;
+  if (hex.length===7) {
+    r=parseInt(hex.slice(1,3),16);
+    g=parseInt(hex.slice(3,5),16);
+    b=parseInt(hex.slice(5,7),16);
+  }
+  return `rgba(${r},${g},${b},${Math.max(0,Math.min(1,a))})`;
+}
+
+// ─── MAIN LOOP ────────────────────────────────────────────────────────────────
+
+let lastTime = null;
+function loop(ts) {
+  if (!lastTime) lastTime = ts;
+  const dt = Math.min((ts - lastTime) / 16.67, 3);
+  lastTime = ts;
+  tick++;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  drawConnections();
+  drawBridgeCenter();
+  updateParticles(dt);
+  drawParticles();
+
+  if (running) {
+    const interval = signalInterval / simSpeed;
+    if (ts - lastTx > interval) {
+      lastTx = ts;
+      fireSignal(Math.random() > 0.5);
+      if (Math.random() < 0.35) setTimeout(() => fireSignal(Math.random() > 0.5), 500);
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ─── CONTROLS ─────────────────────────────────────────────────────────────────
+
+document.getElementById('run-btn').addEventListener('click', function() {
+  running = !running;
+  this.textContent = running ? 'Running' : 'Paused';
+  this.classList.toggle('active', running);
+});
+
+document.getElementById('fire-btn').addEventListener('click', () => {
+  fireSignal(Math.random() > 0.5);
+});
+
+document.getElementById('speed-slider').addEventListener('input', function() {
+  simSpeed = parseFloat(this.value);
+});
+
+document.getElementById('mode-sel').addEventListener('change', function() {
+  currentMode = this.value;
+  addLog('log-a', `mode: ${currentMode}`, agentA.color);
+  addLog('log-b', `mode: ${currentMode}`, agentB.color);
+});
+
+// seed logs
+addLog('log-a', 'agent online', agentA.color);
+addLog('log-b', 'agent online', agentB.color);
+addLog('log-a', 'bridge connected', '#5a6b4a');
+addLog('log-b', 'bridge connected', '#5a6b4a');
+</script>
+</body>
+</html>
